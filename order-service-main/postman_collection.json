@@ -1,0 +1,326 @@
+{
+  "info": {
+    "name": "Delivery System - Fluxo Completo",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "order_url", "value": "http://localhost:8080" },
+    { "key": "payment_url", "value": "http://localhost:8081" },
+    { "key": "notification_url", "value": "http://localhost:8082" },
+    { "key": "pedido_id", "value": "" },
+    { "key": "pedido_cancelar_id", "value": "" },
+    { "key": "transacao_id", "value": "" },
+    { "key": "notificacao_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01. Listar extras disponíveis (Decorators)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Contém MOLHO_ESPECIAL, PORCAO_EXTRA e EMBALAGEM_PRESENTE', () => {",
+        "    const extras = pm.response.json();",
+        "    pm.expect(extras).to.include('MOLHO_ESPECIAL');",
+        "    pm.expect(extras).to.include('PORCAO_EXTRA');",
+        "    pm.expect(extras).to.include('EMBALAGEM_PRESENTE');",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{order_url}}/api/pedidos/extras" }
+    },
+    {
+      "name": "02. Listar formas de pagamento disponíveis (Strategies)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Contém PIX, CARTAO_CREDITO, CARTAO_DEBITO e DINHEIRO', () => {",
+        "    const formas = pm.response.json();",
+        "    pm.expect(formas).to.include('PIX');",
+        "    pm.expect(formas).to.include('CARTAO_CREDITO');",
+        "    pm.expect(formas).to.include('CARTAO_DEBITO');",
+        "    pm.expect(formas).to.include('DINHEIRO');",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{payment_url}}/api/pagamentos/formas" }
+    },
+    {
+      "name": "03. Criar pedido DELIVERY com extras",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 201', () => pm.response.to.have.status(201));",
+        "pm.test('Pedido criado com status PENDENTE', () => {",
+        "    const json = pm.response.json();",
+        "    pm.expect(json.status).to.eql('PENDENTE');",
+        "    pm.expect(json.id).to.exist;",
+        "    pm.collectionVariables.set('pedido_id', json.id);",
+        "});",
+        "pm.test('Tipo DELIVERY com taxa de entrega', () => {",
+        "    pm.expect(pm.response.json().tipo).to.eql('DELIVERY');",
+        "    pm.expect(pm.response.json().taxaEntrega).to.be.above(0);",
+        "});",
+        "pm.test('Total calculado com extras', () => {",
+        "    pm.expect(pm.response.json().total).to.be.above(0);",
+        "});"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{order_url}}/api/pedidos",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"clienteNome\": \"João Silva\",\n  \"tipo\": \"DELIVERY\",\n  \"endereco\": \"Rua das Flores, 123 - Centro, Brasília-DF\",\n  \"itens\": [\n    {\n      \"nome\": \"Pizza Margherita\",\n      \"quantidade\": 1,\n      \"precoUnitario\": 35.00,\n      \"extras\": [\"MOLHO_ESPECIAL\", \"EMBALAGEM_PRESENTE\"]\n    },\n    {\n      \"nome\": \"Refrigerante 600ml\",\n      \"quantidade\": 2,\n      \"precoUnitario\": 8.00,\n      \"extras\": []\n    }\n  ]\n}" }
+      }
+    },
+    {
+      "name": "04. Buscar pedido por ID (status PENDENTE)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Pedido encontrado com status PENDENTE', () => {",
+        "    const json = pm.response.json();",
+        "    pm.expect(json.id).to.eql(pm.collectionVariables.get('pedido_id'));",
+        "    pm.expect(json.status).to.eql('PENDENTE');",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{order_url}}/api/pedidos/{{pedido_id}}" }
+    },
+    {
+      "name": "05. Pagar pedido via PIX (order-service → payment-service)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Pedido agora com status PAGO', () => {",
+        "    pm.expect(pm.response.json().status).to.eql('PAGO');",
+        "});",
+        "pm.test('Forma de pagamento registrada como PIX', () => {",
+        "    pm.expect(pm.response.json().formaPagamento).to.eql('PIX');",
+        "});"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{order_url}}/api/pedidos/{{pedido_id}}/pagar",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"formaPagamento\": \"PIX\"\n}" }
+      }
+    },
+    {
+      "name": "06. Verificar pagamento no payment-service",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Pelo menos um pagamento registrado', () => {",
+        "    const pagamentos = pm.response.json();",
+        "    pm.expect(pagamentos).to.be.an('array');",
+        "    pm.expect(pagamentos.length).to.be.above(0);",
+        "    pm.collectionVariables.set('transacao_id', pagamentos[0].transacaoId);",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{payment_url}}/api/pagamentos" }
+    },
+    {
+      "name": "07. Buscar pagamento por transação no payment-service",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Pagamento aprovado e transacaoId bate', () => {",
+        "    const json = pm.response.json();",
+        "    pm.expect(json.transacaoId).to.eql(pm.collectionVariables.get('transacao_id'));",
+        "    pm.expect(json.aprovado).to.be.true;",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{payment_url}}/api/pagamentos/{{transacao_id}}" }
+    },
+    {
+      "name": "08. Atualizar status para EM_PREPARO",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Status atualizado para EM_PREPARO', () => {",
+        "    pm.expect(pm.response.json().status).to.eql('EM_PREPARO');",
+        "});"
+      ]}}],
+      "request": {
+        "method": "PATCH",
+        "url": "{{order_url}}/api/pedidos/{{pedido_id}}/status",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{ \"status\": \"EM_PREPARO\" }" }
+      }
+    },
+    {
+      "name": "09. Atualizar status para SAIU_PARA_ENTREGA",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Status atualizado para SAIU_PARA_ENTREGA', () => {",
+        "    pm.expect(pm.response.json().status).to.eql('SAIU_PARA_ENTREGA');",
+        "});"
+      ]}}],
+      "request": {
+        "method": "PATCH",
+        "url": "{{order_url}}/api/pedidos/{{pedido_id}}/status",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{ \"status\": \"SAIU_PARA_ENTREGA\" }" }
+      }
+    },
+    {
+      "name": "10. Atualizar status para ENTREGUE",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Status atualizado para ENTREGUE', () => {",
+        "    pm.expect(pm.response.json().status).to.eql('ENTREGUE');",
+        "});"
+      ]}}],
+      "request": {
+        "method": "PATCH",
+        "url": "{{order_url}}/api/pedidos/{{pedido_id}}/status",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{ \"status\": \"ENTREGUE\" }" }
+      }
+    },
+    {
+      "name": "11. Criar pedido para cancelar (RETIRADA com PORCAO_EXTRA)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 201', () => pm.response.to.have.status(201));",
+        "pm.test('Pedido criado com status PENDENTE', () => {",
+        "    const json = pm.response.json();",
+        "    pm.expect(json.status).to.eql('PENDENTE');",
+        "    pm.collectionVariables.set('pedido_cancelar_id', json.id);",
+        "});"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{order_url}}/api/pedidos",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"clienteNome\": \"Maria Souza\",\n  \"tipo\": \"RETIRADA\",\n  \"itens\": [\n    {\n      \"nome\": \"Hambúrguer Artesanal\",\n      \"quantidade\": 2,\n      \"precoUnitario\": 28.00,\n      \"extras\": [\"PORCAO_EXTRA\"]\n    }\n  ]\n}" }
+      }
+    },
+    {
+      "name": "12. Cancelar pedido",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Mensagem de cancelamento', () => {",
+        "    pm.expect(pm.response.json().mensagem).to.include('cancelado');",
+        "});"
+      ]}}],
+      "request": { "method": "DELETE", "url": "{{order_url}}/api/pedidos/{{pedido_cancelar_id}}" }
+    },
+    {
+      "name": "13. Listar todos os pedidos",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Retorna ao menos os pedidos criados neste fluxo', () => {",
+        "    pm.expect(pm.response.json()).to.be.an('array');",
+        "    pm.expect(pm.response.json().length).to.be.above(1);",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{order_url}}/api/pedidos" }
+    },
+    {
+      "name": "14. [ERRO] Buscar pedido inexistente - espera 404",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 404', () => pm.response.to.have.status(404));",
+        "pm.test('Mensagem de erro presente', () => pm.expect(pm.response.json().mensagem).to.exist);"
+      ]}}],
+      "request": { "method": "GET", "url": "{{order_url}}/api/pedidos/INEXISTENTE" }
+    },
+    {
+      "name": "15. [ERRO] Criar pedido sem itens - espera 400",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 400', () => pm.response.to.have.status(400));",
+        "pm.test('Mensagem de erro presente', () => pm.expect(pm.response.json().mensagem).to.exist);"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{order_url}}/api/pedidos",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"clienteNome\": \"Teste\",\n  \"tipo\": \"DELIVERY\",\n  \"endereco\": \"Rua X, 1\",\n  \"itens\": []\n}" }
+      }
+    },
+    {
+      "name": "16. [ERRO] Pagar pedido já pago - espera 422",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 422 (pedido não está pendente)', () => pm.response.to.have.status(422));"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{order_url}}/api/pedidos/{{pedido_id}}/pagar",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"formaPagamento\": \"PIX\"\n}" }
+      }
+    },
+    {
+      "name": "17. [ERRO] Pagamento com forma inválida no payment-service - espera 400",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 400', () => pm.response.to.have.status(400));",
+        "pm.test('Mensagem de erro presente', () => pm.expect(pm.response.json().mensagem).to.exist);"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{payment_url}}/api/pagamentos",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"pedidoId\": \"PED-ERRO\",\n  \"valor\": 50.00,\n  \"formaPagamento\": \"BITCOIN\"\n}" }
+      }
+    },
+    {
+      "name": "18. [ERRO] Buscar pagamento inexistente - espera 404",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 404', () => pm.response.to.have.status(404));"
+      ]}}],
+      "request": { "method": "GET", "url": "{{payment_url}}/api/pagamentos/INEXISTENTE" }
+    },
+    {
+      "name": "19. Listar canais de notificação disponíveis (Strategies)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Contém EMAIL, SMS e PUSH', () => {",
+        "    const canais = pm.response.json();",
+        "    pm.expect(canais).to.include('EMAIL');",
+        "    pm.expect(canais).to.include('SMS');",
+        "    pm.expect(canais).to.include('PUSH');",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{notification_url}}/api/notificacoes/canais" }
+    },
+    {
+      "name": "20. Listar notificações geradas automaticamente pelo fluxo (Observer + Adapter)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Os outros serviços geraram notificações automaticamente', () => {",
+        "    const notificacoes = pm.response.json();",
+        "    pm.expect(notificacoes).to.be.an('array');",
+        "    pm.expect(notificacoes.length).to.be.above(0);",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{notification_url}}/api/notificacoes" }
+    },
+    {
+      "name": "21. Enviar notificação manual (EMAIL)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 201', () => pm.response.to.have.status(201));",
+        "pm.test('Notificação enviada com sucesso pelo canal EMAIL', () => {",
+        "    const json = pm.response.json();",
+        "    pm.expect(json.status).to.eql('ENVIADA');",
+        "    pm.expect(json.canal).to.eql('EMAIL');",
+        "    pm.collectionVariables.set('notificacao_id', json.id);",
+        "});"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{notification_url}}/api/notificacoes",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"canal\": \"EMAIL\",\n  \"destinatario\": \"João Silva\",\n  \"assunto\": \"Pedido recebido\",\n  \"conteudo\": \"Olá João, seu pedido foi recebido!\",\n  \"referenciaTipo\": \"PEDIDO\",\n  \"referenciaId\": \"ABC12345\"\n}" }
+      }
+    },
+    {
+      "name": "22. Buscar notificação por ID",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Notificação encontrada bate com a enviada', () => {",
+        "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('notificacao_id'));",
+        "});"
+      ]}}],
+      "request": { "method": "GET", "url": "{{notification_url}}/api/notificacoes/{{notificacao_id}}" }
+    },
+    {
+      "name": "23. [ERRO] Enviar notificação com canal inválido - espera 400",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('Status 400', () => pm.response.to.have.status(400));",
+        "pm.test('Mensagem de erro presente', () => pm.expect(pm.response.json().mensagem).to.exist);"
+      ]}}],
+      "request": {
+        "method": "POST",
+        "url": "{{notification_url}}/api/notificacoes",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"canal\": \"FAX\",\n  \"destinatario\": \"João\",\n  \"conteudo\": \"teste\"\n}" }
+      }
+    }
+  ]
+}
